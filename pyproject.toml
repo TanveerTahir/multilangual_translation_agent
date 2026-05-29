@@ -1,0 +1,12 @@
+[project]
+name = "chinese-egnlish-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "groq>=1.4.0",
+    "python-dotenv>=1.2.2",
+    "reportlab>=4.5.1",
+    "streamlit-chat>=0.1.1",
+]
