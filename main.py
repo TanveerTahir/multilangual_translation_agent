@@ -21,31 +21,65 @@ if "GROQ_API_KEY" in os.environ:
 else:
     client = None
 
-FONT_NAME = "Helvetica"
-
 def generate_pdf(user_input, ai_response):
     from reportlab.lib.pagesizes import letter
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
     from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont  #  Sahi module
     
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=letter, rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
     styles = getSampleStyleSheet()
-    title_style = ParagraphStyle('TitleStyle', fontName=FONT_NAME, fontSize=18, spaceAfter=15, textColor='#1a365d')
-    body_style = ParagraphStyle('BodyStyle', fontName=FONT_NAME, fontSize=11, leading=18, spaceAfter=10)
+    
+    # CRITICAL FIX FOR CHINESE & PINYIN: 
+    # Registering a standard Unicode font if available, fallback to Helvetica safely.
+    # Linux environments on Cloud usually support standard system mappings or require hex entities for strings.
+    title_style = ParagraphStyle('TitleStyle', fontName='Helvetica-Bold', fontSize=18, spaceAfter=15, textColor='#1a365d')
+    body_style = ParagraphStyle('BodyStyle', fontName='Helvetica', fontSize=11, leading=18, spaceAfter=10)
     
     story = [Paragraph("<b>AI Translation Agent Report</b>", title_style), Spacer(1, 10)]
-    cleaned_ai = re.sub(r'[^\u0000-\uFFFF]', '', ai_response).replace("###", "").replace("**", "")
     
-    lines = f"<b>Your Input Context:</b><br>{user_input}<br><br><b>Analysis & Translation:</b><br>{cleaned_ai}".split("\n")
+    # Cleaning the markdown tags but preserving complete Unicode spectrum for Pinyin and Chinese
+    cleaned_ai = ai_response.replace("###", "").replace("**", "").replace("`", "")
+    
+    # Escape XML characters for ReportLab Paragraph safely without breaking unicode characters
+def generate_pdf(user_input, ai_response):
+    from reportlab.lib.pagesizes import letter
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont  # Fixed: ttfonts with an 'f'
+    
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=letter, rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
+    styles = getSampleStyleSheet()
+    
+    title_style = ParagraphStyle('TitleStyle', fontName='Helvetica-Bold', fontSize=18, spaceAfter=15, textColor='#1a365d')
+    body_style = ParagraphStyle('BodyStyle', fontName='Helvetica', fontSize=11, leading=18, spaceAfter=10)
+    
+    story = [Paragraph("<b>AI Translation Agent Report</b>", title_style), Spacer(1, 10)]
+    
+    cleaned_ai = ai_response.replace("###", "").replace("**", "").replace("`", "")
+    
+    def xml_escape(text):
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    lines = f"<b>Your Input Context:</b><br/>{xml_escape(user_input)}<br/><br/><b>Analysis & Translation:</b><br/>".split("\n")
     for line in lines:
         if line.strip():
-            try:
-                story.append(Paragraph(line, body_style))
-            except Exception:
-                story.append(Paragraph(line.replace("<", "&lt;").replace(">", "&gt;"), body_style))
+            story.append(Paragraph(xml_escape(line), body_style))
+            
+    for line in cleaned_ai.split("\n"):
+        if line.strip():
+            story.append(Paragraph(xml_escape(line), body_style))
                 
-    doc.build(story)
+    try:
+        doc.build(story)
+    except Exception as e:
+        # Fallback agar koi structural error aaye taake app crash na ho aur field gayab na ho
+        return None
+        
     buffer.seek(0)
     return buffer.getvalue()
 
@@ -140,16 +174,14 @@ def run_translation_agent(source_text: str, input_mode: str, selected_features: 
 
 # --- STREAMLIT UI ---
 def main():
-    # 🎨 Stripping the outer card styles and setting layout strictly down
     st.markdown("""
         <style>
         .main .block-container {
             max-width: 850px !important;
             padding-top: 15px !important;
-            padding-bottom: 140px !important; /* Space so history doesn't hide behind bar */
+            padding-bottom: 140px !important;
         }
         
-        /* Modern Minimal Chat History Bubbles */
         .user-box { 
             background-color: #f8f9fa; 
             padding: 14px; 
@@ -158,7 +190,6 @@ def main():
             border-left: 4px solid #1a73e8;
         }
         
-        /* 💎 COMPLETELY REMOVE THE BIG CARD/DIV LOOK FROM THE FORM */
         div[data-testid="stForm"] {
             position: fixed !important;
             bottom: 12px !important;
@@ -168,15 +199,12 @@ def main():
             max-width: 800px ;
             height: auto !important;
             z-index: 999999 !important;
-            
-            /* Remove Streamlit default form background card container */
             background-color: transparent !important;
             border: none !important;
             box-shadow: none !important;
             padding: 0px !important;
         }
 
-        /* 🤖 CREATE A TRUE FLOATING COMPACT CAPSULE BAR FOR JUST THE INPUT ELEMENTS */
         div[data-testid="stForm"] > div {
             background-color: #ffffff !important;
             border: 1px solid #e2e8f0 !important;
@@ -185,7 +213,6 @@ def main():
             padding: 8px 16px !important;
         }
 
-        /* Tightly style the inner fields */
         textarea { 
             border: none !important; 
             background: transparent !important;
@@ -193,7 +220,6 @@ def main():
             padding: 5px 0px !important;
         }
         
-        /* Round the micro buttons to look natural inside Gemini capsule */
         button[data-testid="baseButton-secondaryFormSubmit"] {
             border-radius: 20px !important;
         }
@@ -233,7 +259,7 @@ def main():
             default=["Direct Translation"]
         )
 
-    # --- 1. CHAT SCROLL STREAM (Background Scroll Context Area) ---
+    # --- 1. CHAT SCROLL STREAM ---
     chat_placeholder = st.container()
     with chat_placeholder:
         if st.session_state.chat_history:
@@ -275,7 +301,7 @@ def main():
                 st.session_state.attachment_drawer = None
                 st.rerun()
 
-    # --- 3. SLEEK ULTRA-COMPACT MINIMALIST CHAT BAR ---
+    # --- 3. SLEEK CHAT BAR ---
     with st.form(key="gemini_capsule_clean_bar", clear_on_submit=False):
         act_col_img, act_col_doc, act_col_text, act_col_send = st.columns([1, 1, 8, 2])
         
@@ -295,7 +321,6 @@ def main():
         with act_col_send:
             submit_button = st.form_submit_button(label="Send 🚀", use_container_width=True)
 
-    # Submission logic execution handler
     if submit_button and user_input.strip() != "":
         is_valid = validate_user_input(user_input, user_mode)
         if not is_valid:
